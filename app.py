@@ -8,6 +8,7 @@ import logging
 from pymongo import MongoClient
 import json
 import pandas as pd
+from utils.config import get_secret
 # Connect to MongoDB
 client = MongoClient("mongodb://localhost:27017/")  # Update with your actual MongoDB URI
 db = client["PlantConnectome"]  # Replace with your DB name
@@ -41,6 +42,10 @@ from routes.term_searches import (
 # Initialize Flask app
 app = Flask(__name__)
 
+session_secret = get_secret("FLASK_SECRET_KEY")
+if session_secret:
+    app.config["SECRET_KEY"] = session_secret
+
 # Secure session cookie settings
 app.config.update(
     SESSION_COOKIE_SECURE=True,        # Only send cookies over HTTPS
@@ -50,7 +55,7 @@ app.config.update(
 )
 
 # Disable debug mode in production
-app.debug = True
+app.debug = False
 
 # Initialize Flask-Compress
 Compress(app)
@@ -802,42 +807,27 @@ def favicon():
 # Process summary route (ensure API keys are loaded securely)
 @app.route('/process-summary', methods=['POST'])
 def process_summary():
-    data = request.json
+    data = request.get_json(silent=True) or {}
     summary = data.get('summary')
-    user_input = data.get('user_input')
+    user_input = data.get('user_input') or ''
     temperature_input = data.get('temperature', 0.7)
-    max_tokens_input = data.get('max_tokens', 512)
     top_p_input = data.get('top_p', 1.0)
-    models = data.get('models')
+    model = "gpt-4o-mini"
+    max_tokens = 1000
 
     if not summary:
         return jsonify({"error": "Summary not provided"}), 400
 
-    search_term = data.get('search_term')
-    logger.info(f"Search Term: {search_term}")
-    logger.info(f"Model used: {models}")
-
-    # Determine which API to use
-    if "gpt" in models:
-        openai_api_key = os.getenv("OPENAI_API_KEY")
-        if not openai_api_key:
-            logger.error("OpenAI API key not set.")
-            return jsonify({"error": "API key not configured."}), 500
-        client = openai.OpenAI(api_key=openai_api_key)
-    else:
-        groq_api_key = os.getenv("GROQ_API_KEY")
-        if not groq_api_key:
-            logger.error("Groq API key not set.")
-            return jsonify({"error": "API key not configured."}), 500
-        client = openai.OpenAI(
-            base_url="https://api.groq.com/openai/v1",
-            api_key=groq_api_key,
-        )
+    openai_api_key = get_secret("OPENAI_API_KEY")
+    if not openai_api_key:
+        logger.error("OpenAI API key is not configured.")
+        return jsonify({"error": "AI service is not configured."}), 503
+    client = openai.OpenAI(api_key=openai_api_key)
 
     def generate_stream():
         try:
             completion = client.chat.completions.create(
-                model=models,
+                model=model,
                 messages=[
                     {"role": "system", "content": (
                         "You are an expert scientific assistant that generates detailed, "
@@ -852,7 +842,7 @@ def process_summary():
                     {"role": "user", "content": user_input + " If the prompt before this is not related to the input, please ignore it and reply please give a relevant prompt."}
                 ],
                 temperature=float(temperature_input),
-                max_tokens=int(max_tokens_input),
+                max_tokens=max_tokens,
                 top_p=float(top_p_input),
                 stream=True  # Streaming enabled
             )
@@ -861,11 +851,9 @@ def process_summary():
                 delta_content = getattr(chunk.choices[0].delta, "content", "")
                 if delta_content:
                     yield f"{delta_content}"
-                    logger.info(f"Streaming chunk: {delta_content}")
         except Exception as api_error:
-            error_message = f"Error occurred during API completion: {str(api_error)}"
-            logger.error(error_message)
-            yield f"data: {json.dumps({'error': error_message})}\n\n"
+            logger.error("AI summary request failed: %s", type(api_error).__name__)
+            yield f"data: {json.dumps({'error': 'AI summary request failed.'})}\n\n"
 
     return Response(generate_stream(), content_type='text/event-stream')
 # Route to send summary
@@ -916,9 +904,8 @@ def process_text():
     interaction = data.get('interaction', '')
     target = data.get('target', '')
 
-    openai_api_key = os.getenv("OPENAI_API_KEY")
+    openai_api_key = get_secret("OPENAI_API_KEY")
     if not openai_api_key:
-        print("❌ OpenAI API key missing!")  # Debugging
         return jsonify({"error": "OpenAI API key is missing"}), 500
 
     try:
@@ -979,12 +966,12 @@ def process_text():
         return Response(generate_stream(), content_type='text/event-stream')
 
     except openai.error.OpenAIError as api_error:
-        print(f"❌ OpenAI API error: {api_error}")  # Debugging
-        return jsonify({"error": "OpenAI API error", "details": str(api_error)}), 500
+        logger.error("AI text request failed: %s", type(api_error).__name__)
+        return jsonify({"error": "OpenAI API error"}), 500
 
     except Exception as e:
-        print(f"❌ Unexpected error: {e}")  # Debugging
-        return jsonify({"error": "Unexpected error", "details": str(e)}), 500
+        logger.error("AI text request failed: %s", type(e).__name__)
+        return jsonify({"error": "Unexpected error"}), 500
 @app.route('/send-text', methods=['POST'])
 def send_text():
     data = request.json  # Ensure the request sends JSON
@@ -996,13 +983,10 @@ def send_text():
 @app.route('/openai-edge-synonyms', methods=['POST'])
 def openai_edge_synonyms():#changed to semantics
     data = request.get_json(force=True)
-    print("Received data:", data)
 
     # 1) Parse the incoming data
     selected_groups = data.get('selectedGroups', [])
     edge_counts = data.get('edgeCounts', {})  # e.g. { "mapped to": 7, "activate": 3, ... }
-    print("Selected Groups:", selected_groups)
-    print("Edge Counts:", edge_counts)
 
     # 2) Build your prompt referencing 'selected_groups' AND 'edge_counts'
     prompt_text = f"""
@@ -1030,7 +1014,9 @@ def openai_edge_synonyms():#changed to semantics
 
     try:
         # 3) Call OpenAI
-        openai_api_key = os.getenv("OPENAI_API_KEY")
+        openai_api_key = get_secret("OPENAI_API_KEY")
+        if not openai_api_key:
+            return jsonify({"error": "AI service is not configured."}), 503
         client = openai.OpenAI(api_key=openai_api_key)
 
         response = client.chat.completions.create(
@@ -1050,17 +1036,15 @@ def openai_edge_synonyms():#changed to semantics
             model_message = model_message.replace("```json", "").replace("```", "").strip()
 
         synonyms_json = json.loads(model_message)  # ✅ Correct parsing
-        print("Parsed synonyms:", synonyms_json)
-
         # 6) Return synonyms
         return jsonify(synonyms_json)
 
     except json.JSONDecodeError as e:
-        print("JSON decoding error:", e)
+        logger.error("AI synonym response was not valid JSON.")
         return jsonify({"error": "GPT response was not valid JSON"}), 500
     except Exception as e:
-        print("Unexpected error:", e)
-        return jsonify({"error": str(e)}), 500
+        logger.error("AI synonym request failed: %s", type(e).__name__)
+        return jsonify({"error": "AI synonym request failed."}), 500
     
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)

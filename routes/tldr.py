@@ -6,13 +6,13 @@ import os
 from flask import Blueprint, request, render_template, jsonify
 import pickle
 import sys
+from utils.config import get_secret
 
 # -- Setting up the utils path module --
 sys.path.append('utils')
 
 tldr = Blueprint('tldr', __name__)
-openai.api_key = os.environ.get("OPENAI_API_KEY")
-print(os.environ.get("OPENAI_API_KEY"))
+openai.api_key = get_secret("OPENAI_API_KEY")
 
 
 @tldr.route('/tldr')
@@ -64,9 +64,7 @@ def tldr_search():
                 shorten = "\n".join(parts[:limit])
                 save[0] = shorten
             break
-    print("query")
     messages = [{"role": "user", "content": save[0]+query}]
-    print("messages", messages)
     output = openai.ChatCompletion.create(model="gpt-4", messages=messages)
     # v = open('search.txt', 'w')
     # v.writelines(save)
@@ -78,5 +76,4 @@ def tldr_search():
     # index = VectorstoreIndexCreator().from_loaders([loader])
     # output = index.query(query, llm=ChatOpenAI(
     #     temperature=0.05, model="gpt-4"))
-    print(output)
     return jsonify(content=output.choices[0].message.content, warning=warning)

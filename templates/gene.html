@@ -2052,12 +2052,9 @@
           <span id="top_pValue">0</span>
         </div>
 
-        <div class="slider-container">
-          <label for="max_tokens">Max Tokens:</label>
-          <input type="range" id="max_tokens" min="0" max="16383" step="1" value="4096">
-          <span id="max_tokensValue">4096</span>
-        </div>
       </div>
+
+      <p class="callout warning">Do not enter personal, confidential, or sensitive information. Submitted text may be sent to an external AI provider. AI responses are limited to 1,000 tokens.</p>
 
       <button id="generateSummaryButton" class="button primary">Generate Summary</button>
       <div id="generatedSummary"></div>
@@ -2078,7 +2075,6 @@
       
                   var temperature = document.getElementById("temperature").value;
                   var top_p = document.getElementById("top_p").value;
-                  var max_tokens = document.getElementById("max_tokens").value;
       
                   if (!networkSummaryText || networkSummaryText.trim() === "") {
                       console.error("Network summary is empty!");
@@ -2091,8 +2087,6 @@
                   var promptPayload = {
                       temperature: temperature,
                       top_p: top_p,
-                      max_tokens: max_tokens,
-                      models: "gpt-4o-mini",
                       search_term: "{{ search_term }}",
                       user_input: customPrompt + "\n\n",  // Adding extra line break before summary
                       summary: formattednetworkSummaryText,
@@ -2158,7 +2152,6 @@
       
                   console.log("temperature:", temperature);
                   console.log("top_p:", top_p);
-                  console.log("max_tokens:", max_tokens);
                   console.log("Network Summary Generation in progress...");
                   function convertPubmedIDs() {
                     const container = document.getElementById('markdownOutput');
@@ -2285,9 +2278,6 @@
           });
           document.getElementById('top_p').addEventListener('input', function(e) {
             document.getElementById('top_pValue').textContent = e.target.value;
-          });
-          document.getElementById('max_tokens').addEventListener('input', function(e) {
-            document.getElementById('max_tokensValue').textContent = e.target.value;
           });
         });
       </script>
