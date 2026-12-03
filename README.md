@@ -72,4 +72,4 @@ python app.py
 ```
 
 ### Colab code for manuscript
-Colab code for manuscript can be found at PlantConnectome_2025version/connectome_files/previews/Connectome2025_Figures.ipynb
+Colab code for manuscript can be found at PlantConnectome_2025version/connectome_files/previews/Connectome2025_Figures_June.ipynb

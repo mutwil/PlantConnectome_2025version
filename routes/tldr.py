@@ -3,7 +3,8 @@ This module contains the routes for TL;DR.
 '''
 import openai
 import os
-from flask import Blueprint, request, render_template, jsonify
+from flask import Blueprint, request, render_template, jsonify, abort
+from utils.request_validation import bounded_text
 import pickle
 import sys
 
@@ -12,7 +13,6 @@ sys.path.append('utils')
 
 tldr = Blueprint('tldr', __name__)
 openai.api_key = os.environ.get("OPENAI_API_KEY")
-print(os.environ.get("OPENAI_API_KEY"))
 
 
 @tldr.route('/tldr')
@@ -22,8 +22,9 @@ def tldr_index():
 
 @tldr.route('/tldr/search', methods=['GET'])
 def tldr_search():
-    user_input = request.args.get(
-        'user_input') if request.method == 'GET' else request.form['user_input']
+    user_input = bounded_text(request.args.get('user_input', ''), 'user_input', allow_empty=True)
+    if len(request.args.getlist('user_input')) > 1 or len(user_input.strip()) == 1:
+        abort(400, description='Provide a single gene identifier of at least two characters.')
     # messages = [{"role": "user", "content": user_input}]
     if user_input == "":
         gene = "CESA1"
@@ -54,7 +55,7 @@ def tldr_search():
     warning = ""
     with open("allDic3", "rb") as file:
         allDic3 = pickle.load(file)
-    for k, v in allDic3[gene[0]][gene[1]].items():
+    for k, v in allDic3.get(gene[0], {}).get(gene[1], {}).items():
         if gene == k:
             save[0] += v
             if save[0].count("\n") > limit:
@@ -65,9 +66,8 @@ def tldr_search():
                 save[0] = shorten
             break
     print("query")
-    messages = [{"role": "user", "content": save[0]+query}]
-    print("messages", messages)
-    output = openai.ChatCompletion.create(model="gpt-4", messages=messages)
+    messages = [{"role": "user", "content": save[0][:100_000]+query}]
+    output = openai.OpenAI().chat.completions.create(model="gpt-4o-mini", messages=messages, max_tokens=1000)
     # v = open('search.txt', 'w')
     # v.writelines(save)
     # v.close()
@@ -78,5 +78,4 @@ def tldr_search():
     # index = VectorstoreIndexCreator().from_loaders([loader])
     # output = index.query(query, llm=ChatOpenAI(
     #     temperature=0.05, model="gpt-4"))
-    print(output)
     return jsonify(content=output.choices[0].message.content, warning=warning)

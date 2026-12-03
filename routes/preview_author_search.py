@@ -3,7 +3,9 @@ This module contains the route(s) needed to display a preview of available autho
 filtered by a query. Each author entry includes the author's full name as stored in the database.
 Clicking the full name directs the user to the detailed author page.
 """
+import re
 from flask import Blueprint, render_template
+from utils.request_validation import MAX_RESULTS
 from utils.mongo import db
 import logging
 import time
@@ -27,9 +29,10 @@ def preview_author_search(query):
     logging.info(f"Received preview author search query: '{query}'")
     authors_collection = db["authors"]
 
+    pattern = re.escape(query)
     pipeline = [
         # First, discard entire documents that have no chance to match
-        {"$match": {"authors": {"$regex": query, "$options": "i"}}},
+        {"$match": {"authors": {"$regex": pattern, "$options": "i"}}},
         
         # Then, replace the authors array with only the matching elements
         {"$set": {
@@ -40,7 +43,7 @@ def preview_author_search(query):
                     "cond": {
                         "$regexMatch": {
                             "input": "$$author",
-                            "regex": query,
+                            "regex": pattern,
                             "options": "i"
                         }
                     }
@@ -59,7 +62,8 @@ def preview_author_search(query):
             "publication_count": {"$sum": 1}
         }},
         
-        {"$sort": {"_id": 1}}
+        {"$sort": {"_id": 1}},
+        {"$limit": MAX_RESULTS}
     ]
 
     authors_list = []

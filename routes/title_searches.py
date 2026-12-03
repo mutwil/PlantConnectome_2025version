@@ -7,6 +7,7 @@ sys.path.append('utils')
 from utils.search import Gene
 from utils.cytoscape import process_network, generate_cytoscape_js
 from utils.text import make_text
+from utils.request_validation import MAX_RESULTS
 from utils.mongo import db
 from Bio import Entrez, Medline
 
@@ -45,7 +46,7 @@ def title_search(query):
     elementsFa = {}
     if pmids:
         hits = []
-        result = all_dic_collection.find({"pubmedID": {"$in": pmids}})
+        result = all_dic_collection.find({"pubmedID": {"$in": pmids}}).limit(MAX_RESULTS)
         for doc in result:
             e1, e1t = doc["entity1_disamb"], doc["entity1type_disamb"]
             e2, e2t = doc["entity2_disamb"], doc["entity2type_disamb"]

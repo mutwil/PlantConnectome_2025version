@@ -4,6 +4,7 @@ import json
 
 from flask import jsonify
 #from search import find_terms
+from utils.request_validation import MAX_RESULTS
 from mongo import db
 from cytoscape import process_network, generate_cytoscape_js
 from collections import defaultdict
@@ -281,7 +282,7 @@ def find_terms(my_search, genes, search_type):
             quoted = f'"{search_term}"'
             query = {"$text": {"$search": quoted}}
 
-        result_list = list(genes.find(query))
+        result_list = list(genes.find(query).limit(MAX_RESULTS))
         print("Number of hits:", len(result_list))
 
         # —— 2️⃣ First pass: collect all observed types per entity name —— #
@@ -359,7 +360,7 @@ def find_terms(my_search, genes, search_type):
                 e1_clean = e1.lower()
                 e2_clean = e2.lower()
                 
-                pat1 = re.compile(rf"\b{(wl)}\b", re.IGNORECASE)
+                pat1 = re.compile(rf"\b{escaped}\b", re.IGNORECASE)
                 if pat1.search(e1_clean):
                     uniq = len(entity_connections[(e1, e1t)]) + 1
                     cur = preview_dict.get((e1, e1t))
@@ -406,7 +407,7 @@ def find_terms(my_search, genes, search_type):
         }
 
         # Pull all matching docs at once
-        result_list = list(genes.find(query))
+        result_list = list(genes.find(query).limit(MAX_RESULTS))
         print("Number of hits:", len(result_list))
 
         # —— 2️⃣ First pass: collect all observed types per entity name —— #

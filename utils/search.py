@@ -13,6 +13,7 @@ from collections import defaultdict
 from flask import request, render_template, redirect, url_for
 
 # Mongo integration
+from utils.request_validation import MAX_RESULTS, bounded_text, json_object, text_list
 from mongo import db
 
 # Custom utilities
@@ -193,7 +194,7 @@ def find_terms(my_search, genes, search_type):
             quoted = f'"{search_term}"'
             query = {"$text": {"$search": quoted}}
 
-        result_list = list(genes.find(query))
+        result_list = list(genes.find(query).limit(MAX_RESULTS))
         print("Number of hits:", len(result_list))
 
         # —— 2️⃣ First pass: collect all observed types per entity name —— #
@@ -271,7 +272,7 @@ def find_terms(my_search, genes, search_type):
                 e1_clean = e1.lower()
                 e2_clean = e2.lower()
                 
-                pat1 = re.compile(rf"\b{(wl)}\b", re.IGNORECASE)
+                pat1 = re.compile(rf"\b{escaped}\b", re.IGNORECASE)
                 if pat1.search(e1_clean):
                     uniq = len(entity_connections[(e1, e1t)]) + 1
                     cur = preview_dict.get((e1, e1t))
@@ -306,7 +307,7 @@ def find_terms(my_search, genes, search_type):
         if not use_regex:
             text_search_str = f'"{search_term}"'
             print("Final text search query:", text_search_str)
-            results = genes.find({"$text": {"$search": text_search_str}})
+            results = genes.find({"$text": {"$search": text_search_str}}).limit(MAX_RESULTS)
         else:
             regex_pattern = re.escape(search_term)
             print("Escaped Regex search query:", regex_pattern)
@@ -315,7 +316,7 @@ def find_terms(my_search, genes, search_type):
                     {"entity1_disamb": {"$regex": regex_pattern, "$options": "i"}},
                     {"entity2_disamb": {"$regex": regex_pattern, "$options": "i"}}
                 ]
-            })
+            }).limit(MAX_RESULTS)
         result_list = list(results)
         print("Exact search results count:", len(result_list))
 
@@ -428,7 +429,7 @@ def find_terms(my_search, genes, search_type):
         query = {"$text": {"$search": search_terms}}
 
         # Perform the text search on genes collection
-        results = genes.find(query)
+        results = genes.find(query).limit(MAX_RESULTS)
         loop_start_time = time.time()
 
         # Instead of using a specific regex filter, build the canonical alias by joining all words
@@ -539,7 +540,7 @@ def find_terms(my_search, genes, search_type):
         }
         '''
         # Pull all matching docs at once
-        result_list = list(genes.find(query))
+        result_list = list(genes.find(query).limit(MAX_RESULTS))
         print("Number of hits:", len(result_list))
 
         # —— 2️⃣ First pass: collect all observed types per entity name —— #
@@ -651,7 +652,7 @@ def find_terms(my_search, genes, search_type):
             ]
         }
         
-        results = genes.find(query)
+        results = genes.find(query).limit(MAX_RESULTS)
         loop_start_time = time.time()
 
         for doc in results:
@@ -719,7 +720,7 @@ def find_terms(my_search, genes, search_type):
                 ]
             }]
             query = {"$or": condition1 + condition2}
-            results = genes.find(query)
+            results = genes.find(query).limit(MAX_RESULTS)
             loop_start_time = time.time()
         else:
             results = []
@@ -954,9 +955,9 @@ def generate_multi_search_route(search_type):
 
     def search_route(multi_query):
         if request.method == 'POST':
-            data = request.get_json(silent=True) or {}
-            selected_list = data.get("selected_entities", [])
-            search_term = data.get("search_term", "")
+            data = json_object({"selected_entities", "search_term"})
+            selected_list = text_list(data.get("selected_entities", []), "selected_entities", 100, 400)
+            search_term = bounded_text(data.get("search_term", ""), "search_term", allow_empty=True)
 
             uid = request.args.get("uid")
             if not uid:

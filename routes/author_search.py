@@ -8,6 +8,7 @@ from collections import defaultdict
 
 sys.path.append('utils')
 
+from utils.request_validation import MAX_RESULTS
 from utils.mongo import db
 from utils.text import make_text
 from utils.search import Gene
@@ -16,7 +17,7 @@ from utils.cytoscape import process_network, generate_cytoscape_js
 logging.basicConfig(
     level=logging.WARNING,
     format='%(asctime)s %(levelname)s:%(message)s',
-    handlers=[logging.FileHandler("author_search.log"), logging.StreamHandler()]
+    handlers=[logging.StreamHandler()]
 )
 
 author_search_results = Blueprint('author_search_results', __name__)
@@ -86,7 +87,7 @@ def author(query):
         docs = list(authors_collection.find(
             {"authors": {"$regex": re.escape(my_search), "$options": "i"}},
             {"pubmedID": 1, "_id": 0}
-        ))
+        ).limit(MAX_RESULTS))
         print(f"📄 Matched docs from authors collection: {docs}")
 
         pm_list = [int(doc.get("pubmedID")) for doc in docs if "pubmedID" in doc]
@@ -112,7 +113,7 @@ def author(query):
             "edge_disamb": 1,
             "_id": 0
         }
-        result_cursor = all_dic_collection.find({"pubmedID": {"$in": pm_list}}, projection)
+        result_cursor = all_dic_collection.find({"pubmedID": {"$in": pm_list}}, projection).limit(MAX_RESULTS)
         result = list(result_cursor)
         #print(f"📦 Records found in all_dic: {len(result)}")  
         name_to_types = defaultdict(set)

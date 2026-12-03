@@ -5,7 +5,7 @@ from flask import Blueprint, request, render_template
 import pickle
 import sys 
 import re
-from utils.mongo import db
+from utils.request_validation import MAX_SEARCH
 import time
 
 sys.path.append('utils')
@@ -19,4 +19,4 @@ def catalogue():
     #print("Header keys:", cata[0])
     #print("Entities dictionary:", cata[1])
 
-    return render_template("/catalogue.html", entities = cata[1], header=sorted(cata[0]))
+    return render_template("/catalogue.html", entities = cata[1], header=sorted(cata[0]), max_search=MAX_SEARCH)
