@@ -7,6 +7,7 @@ sys.path.append('utils')
 from utils.api import generate_term_api_route, REPLACEMENTS
 from utils.search import Gene, make_abbreviations, make_functional_annotations
 from utils.cytoscape import process_network
+from utils.request_validation import MAX_RESULTS
 from utils.mongo import db
 from collections import defaultdict
 import time
@@ -268,7 +269,7 @@ def api_author(query):
             authors_collection.find(
                 {"authors": {"$regex": re.escape(query), "$options": "i"}},
                 {"pubmedID": 1, "_id": 0}
-            )
+            ).limit(MAX_RESULTS)
         )
         print(f"📄 Matched docs from authors collection: {docs}")
 
@@ -292,7 +293,7 @@ def api_author(query):
         }
 
         # Fetch detailed records
-        result_cursor = all_dic_collection.find({"pubmedID": {"$in": pm_list}}, projection)
+        result_cursor = all_dic_collection.find({"pubmedID": {"$in": pm_list}}, projection).limit(MAX_RESULTS)
         result = list(result_cursor)
 
         # Build name→types map
@@ -391,7 +392,7 @@ def title_search(query):
         elements   = []         # ← now indented with 8 spaces, same as forSending
 
         if int_pmids:
-            result_list = list(all_dic_collection.find({'pubmedID': {'$in': int_pmids}}))
+            result_list = list(all_dic_collection.find({'pubmedID': {'$in': int_pmids}}).limit(MAX_RESULTS))
         else:
             result_list = []
 

@@ -31,5 +31,5 @@ server_info = client.server_info()
 print("✅ Connected to MongoDB Version:", server_info["version"])
 '''
 #Connect to the specific database
-client = MongoClient(mongo_uri)
+client = MongoClient(os.getenv("MONGODB_URI") or mongo_uri)
 db = client.PlantConnectome

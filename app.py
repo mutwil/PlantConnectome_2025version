@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, url_for, redirect, send_from_directory, jsonify, Response, session, request, render_template, redirect, url_for
+from flask import Flask, Response, abort, jsonify, redirect, render_template, request, send_from_directory, url_for
 import os
 import time
 from datetime import timedelta
@@ -9,8 +9,11 @@ from pymongo import MongoClient
 import json
 import pandas as pd
 from utils.config import get_secret
+from utils.request_validation import (
+    MAX_TEXT, bounded_text, json_object, numeric, text_list, validate_search_request,
+)
 # Connect to MongoDB
-client = MongoClient("mongodb://localhost:27017/")  # Update with your actual MongoDB URI
+client = MongoClient(os.getenv("MONGODB_URI") or "mongodb://127.0.0.1:27017/")  # Update with your actual MongoDB URI
 db = client["PlantConnectome"]  # Replace with your DB name
 scientific_chunks = db["scientific_chunks"]  # Collection reference
 
@@ -96,22 +99,12 @@ with app.app_context():
     app.add_url_rule('/non_alpha/<path:multi_query>/results', 'non_alpha_results_multi', non_alpha_results_multi, methods=['GET','POST'])
     app.add_url_rule('/paired_entity/<path:multi_query>/results', 'paired_entity_results_multi', paired_entity_results_multi, methods=['GET'])
 
-# Test route for session verification
-@app.route('/test-session', methods=['GET'])
-def test_session():
-    if 'test_key' in session:
-        test_value = session['test_key']
-        return jsonify({
-            'status': 'success',
-            'message': 'Session is working correctly.',
-            'test_key': test_value
-        })
-    else:
-        session['test_key'] = 'Session Initialized'
-        return jsonify({
-            'status': 'initialized',
-            'message': 'Session has been set for the first time.'
-        })
+app.before_request(validate_search_request)
+
+@app.errorhandler(400)
+def bad_request(error):
+    return jsonify(error="Bad Request", detail=error.description), 400
+
 
 # Existing routes
 @app.route('/', methods=['GET'])
@@ -807,16 +800,17 @@ def favicon():
 # Process summary route (ensure API keys are loaded securely)
 @app.route('/process-summary', methods=['POST'])
 def process_summary():
-    data = request.get_json(silent=True) or {}
-    summary = data.get('summary')
-    user_input = data.get('user_input') or ''
-    temperature_input = data.get('temperature', 0.7)
-    top_p_input = data.get('top_p', 1.0)
+    data = json_object({"summary", "user_input", "temperature", "max_tokens", "top_p", "models", "search_term"})
+    summary = bounded_text(data.get("summary"), "summary", MAX_TEXT)
+    user_input = bounded_text(data.get("user_input", ""), "user_input", 4000, allow_empty=True)
+    if "search_term" in data:
+        bounded_text(data["search_term"], "search_term", allow_empty=True)
     model = "gpt-4o-mini"
-    max_tokens = 1000
-
-    if not summary:
-        return jsonify({"error": "Summary not provided"}), 400
+    if data.get("models", model) != model:
+        abort(400, description="Unsupported summary model.")
+    max_tokens = numeric(data.get("max_tokens", 1000), "max_tokens", 1, 1000, whole=True)
+    temperature_input = numeric(data.get("temperature", 0.7), "temperature", 0, 2)
+    top_p_input = numeric(data.get("top_p", 1.0), "top_p", 0, 1)
 
     openai_api_key = get_secret("OPENAI_API_KEY")
     if not openai_api_key:
@@ -859,18 +853,16 @@ def process_summary():
 # Route to send summary
 @app.route('/send-summary', methods=['POST'])
 def send_summary():
-    data = request.json  # Ensure the request sends JSON
-    summary = data.get('summary')
-    if not summary:
-        return jsonify({'status': 'error', 'message': 'Summary not provided'}), 400
+    data = json_object({"summary"})
+    summary = bounded_text(data.get("summary"), "summary", MAX_TEXT)
 
     return jsonify({'status': 'success', 'message': 'Summary received', 'summary': summary})
 
 # Route for form submissions
 @app.route('/form/<form_type>/<search_type>', methods=['POST'])
 def form(form_type, search_type):
-    query = request.form.get(form_type)
-    selected_categories = request.form.getlist('category')  # Get selected categories from the query string
+    query = bounded_text(request.form.get(form_type), "search text")
+    selected_categories = text_list(request.form.getlist('category'), 'category', 24)  # Get selected categories from the query string
     if selected_categories:
         categories = {f'category_{i}': category for i, category in enumerate(selected_categories)}
         return redirect(url_for(search_type, query=query, **categories))
@@ -889,20 +881,18 @@ def get_scientific_chunk(p_source):
 
 @app.route('/process-text-withoutapi', methods=['POST'])
 def process_text_withoutapi():
-    data = request.get_json()
-    p_source=data.get('p_source')
+    data = json_object({"p_source"})
+    p_source = bounded_text(data.get("p_source"), "p_source")
     text_input = get_scientific_chunk(p_source)
     return jsonify({"text_input": text_input})
 @app.route('/process-text', methods=['POST'])
 def process_text():
-    data = request.get_json()
-    if not data:
-        return jsonify({"error": "Invalid JSON received"}), 400
-    p_source=data.get('p_source')
-    text_input = get_scientific_chunk(p_source)
-    source = data.get('source', '')
-    interaction = data.get('interaction', '')
-    target = data.get('target', '')
+    data = json_object({"p_source", "source", "interaction", "target"})
+    p_source = bounded_text(data.get("p_source"), "p_source")
+    source = bounded_text(data.get("source", ""), "source", allow_empty=True)
+    interaction = bounded_text(data.get("interaction", ""), "interaction", allow_empty=True)
+    target = bounded_text(data.get("target", ""), "target", allow_empty=True)
+    text_input = bounded_text(get_scientific_chunk(p_source), "scientific text", MAX_TEXT)
 
     openai_api_key = get_secret("OPENAI_API_KEY")
     if not openai_api_key:
@@ -974,19 +964,21 @@ def process_text():
         return jsonify({"error": "Unexpected error"}), 500
 @app.route('/send-text', methods=['POST'])
 def send_text():
-    data = request.json  # Ensure the request sends JSON
-    text = data.get('text')
-    if not text:
-        return jsonify({'status': 'error', 'message': 'Text not provided'}), 400
+    data = json_object({"text"})
+    text = bounded_text(data.get("text"), "text", MAX_TEXT)
 
     return jsonify({'status': 'success', 'message': 'Text received', 'text': text})
 @app.route('/openai-edge-synonyms', methods=['POST'])
 def openai_edge_synonyms():#changed to semantics
-    data = request.get_json(force=True)
-
-    # 1) Parse the incoming data
-    selected_groups = data.get('selectedGroups', [])
-    edge_counts = data.get('edgeCounts', {})  # e.g. { "mapped to": 7, "activate": 3, ... }
+    data = json_object({"selectedGroups", "edgeCounts"})
+    selected_groups = text_list(data.get("selectedGroups", []), "selectedGroups", 32)
+    edge_counts = data.get("edgeCounts", {})
+    if not isinstance(edge_counts, dict) or len(edge_counts) > 200:
+        abort(400, description="edgeCounts must contain at most 200 entries.")
+    for label, count in edge_counts.items():
+        bounded_text(label, "Interaction label")
+        if type(count) is not int or not 0 <= count <= 2_147_483_647:
+            abort(400, description="Interaction counts must be nonnegative integers.")
 
     # 2) Build your prompt referencing 'selected_groups' AND 'edge_counts'
     prompt_text = f"""
